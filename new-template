@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""new-template: scaffold a template so nobody starts from a blank file.
+
+    ./new-template git-fetch-https
+
+Creates the directory with policy.json, expectations.tsv, and README.md already
+filled in with the deny corpus for that tool and the questions you need to answer.
+Then run your tool under it, read the denials, and widen from there.
+"""
+
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent
+
+README = '''# {name}
+
+**{tool} may TODO. It cannot TODO.**
+
+```bash
+nono run --allow-cwd --profile ./{name}/policy.json -- {tool} TODO
+```
+
+## The four questions
+
+### 1. What does this tool execute that is not itself?
+
+TODO. If the answer is "nothing", say so: that is the strongest claim a template
+can make, and it means no `exec_paths` and no `can_use`.
+
+If it does run helpers, list every `exec_paths` entry with a reason. Entries must
+be absolute and must never overlap an `fs_write` grant.
+
+### 2. What is its generic escape hatch?
+
+TODO. Most mature CLIs have one subcommand that reaches the underlying API and
+makes a subcommand allowlist decorative. If your tool authenticates through a
+proxy credential, that layer is the real boundary.
+
+### 3. What config can redirect it?
+
+TODO. Find the config file that can name a program to run. Do not grant write
+access to it, and keep `allow_vars` free of wildcards.
+
+### 4. How much may it print?
+
+TODO. `sandbox.stdio` is set below. Say why that number.
+
+## What this tier deliberately does not do
+
+- TODO
+- TODO
+
+## Verify
+
+```bash
+./check {name}
+```
+'''
+
+EXPECTATIONS = '''# kind\tinvocation\texpect\tnote
+# One row per claim. `expect` is allowed, denied, or approval_required.
+# Use kind `pending` for a claim the tooling cannot currently evaluate.
+# Columns are TAB separated, not spaces.
+command\t{tool} TODO\tallowed\tthe thing this tier is for
+command\t{tool} TODO\tdenied\tthe thing its name says it cannot do
+'''
+
+
+def main(argv):
+    if len(argv) != 1:
+        print(__doc__)
+        return 2
+    name = argv[0].rstrip("/")
+    tool = name.split("-")[0]
+    d = ROOT / name
+    if d.exists():
+        sys.stderr.write("new-template: %s already exists\n" % name)
+        return 1
+
+    corpus_path = ROOT / "deny-corpus" / ("%s.json" % tool)
+    if corpus_path.is_file():
+        corpus = json.loads(corpus_path.read_text())
+        deny = corpus.get("invocation_deny", [])
+        set_vars = corpus.get("required_set_vars", {})
+        print("using deny-corpus/%s.json: %d rules pre-filled" % (tool, len(deny)))
+    else:
+        deny, set_vars = [], {}
+        print("no deny-corpus/%s.json yet." % tool)
+        print("Write one: it is the set of things every tier of this tool must "
+              "refuse, and ./check enforces that every tier carries it.")
+
+    policy = {
+        "$schema": "https://nono.sh/schemas/nono-profile.schema.json",
+        "extends": "default",
+        "meta": {"name": name, "version": "0.1.0",
+                 "description": "TODO: one sentence, stating what the tool cannot do."},
+        "workdir": {"access": "read"},
+        "filesystem": {
+            "read_file": [{"path": "$HOME/.CFUserTextEncoding", "when": "macos"}],
+            "allow": [{"path": "$TMPDIR", "when": "macos"}],
+        },
+        "command_policies": {
+            "commands": {
+                tool: {
+                    "from": {
+                        "session": {
+                            "sandbox": {
+                                "fs_read": ["$WORKDIR"],
+                                "fs_read_file": [
+                                    {"path": "$HOME/.CFUserTextEncoding", "when": "macos"}
+                                ],
+                                "environment": {
+                                    "allow_vars": ["PATH", "HOME", "USER", "LOGNAME",
+                                                   "LANG", "LC_*", "TERM", "TZ"],
+                                    "set_vars": set_vars,
+                                },
+                                "stdio": {
+                                    "stdout": {"max_bytes": 1048576, "on_limit": "truncate"},
+                                    "stderr": {"max_bytes": 262144, "on_limit": "truncate"},
+                                },
+                            },
+                            "invocation_policy": {
+                                "default": "deny",
+                                "deny": deny,
+                                "allow": [{"argv": {"prefix": ["TODO"]}}],
+                            },
+                        }
+                    }
+                }
+            }
+        },
+    }
+
+    d.mkdir()
+    (d / "policy.json").write_text(json.dumps(policy, indent=2) + "\n")
+    (d / "expectations.tsv").write_text(EXPECTATIONS.format(tool=tool))
+    (d / "README.md").write_text(README.format(name=name, tool=tool))
+
+    print("")
+    print("created %s/" % name)
+    print("")
+    print("Next:")
+    print("  1. nono run --allow-cwd --profile ./%s/policy.json -- %s <something>" % (name, tool))
+    print("  2. It will fail. Read the denied paths and add what the tool genuinely needs.")
+    print("  3. Repeat until it works, then fill in the TODOs.")
+    print("  4. ./check %s" % name)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

@@ -74,27 +74,50 @@ are platform-neutral but nothing here has been executed on Landlock yet.
 One assertion in each tier is marked `pending`: those are claims the tooling cannot
 currently express. They print as untested rather than passing silently.
 
-## Contributing
+## Contribute a template
 
-Answer four questions about your tool, in this order, and you have written a
-template:
+Six steps, and the tooling does most of the work.
 
-1. **What does this tool execute that is not itself?** Most tools run other
-   programs. The answer becomes `exec_paths` or a chained command edge, or ideally
-   nothing at all.
-2. **What is its generic escape hatch?** `gh api`, `kubectl --raw`. For anything
-   authenticating through a proxy credential, that layer is the real boundary and
-   the subcommand allowlist is ergonomics.
-3. **What config can redirect it?** git config, kubeconfig `exec` plugins. Do not
-   grant write access to it, and close the environment: no wildcards in
-   `allow_vars`.
-4. **How much may it print?** Set `sandbox.stdio`. A tool that prints without bound
-   can exfiltrate through a channel your other rules permit.
+```bash
+./new-template docker-read     # 1. scaffold it
+```
 
-Then name the tier by what it cannot do, write the expectations file, and open a
-pull request. `./check` must pass.
+```bash
+nono run --allow-cwd --profile ./docker-read/policy.json -- docker ps
+```
 
-Good first templates: `docker`, `npm`, `terraform`, `psql`, `aws`.
+It fails, and nono prints exactly which paths it needed. Those denials are your
+requirements list. Add them, run again, repeat until it works. Then write down what
+it refuses in `expectations.tsv`, run `./check docker-read`, and open a pull
+request.
+
+Full walkthrough: **[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+### What you get
+
+**Three merged templates makes you eligible for nomination as a nono Reviewer**, a
+defined role in the project's
+[GOVERNANCE.md](https://github.com/nolabs-ai/nono/blob/main/GOVERNANCE.md):
+listed in `CONTRIBUTORS.md`, trusted to review pull requests in your area, and the
+pool maintainers are nominated from. Your first merged template puts you in
+`CONTRIBUTORS.md`, and every template carries your name as its author.
+
+Review is fast because it comes down to one question: does the name match the
+claim? Your expectations file answers it.
+
+### Templates we want
+
+| Wanted | The limit its name should state |
+|---|---|
+| `docker-read` | inspect containers, cannot run or build |
+| `npm-install` | install from the lockfile, cannot run arbitrary scripts |
+| `psql-readonly` | SELECT only |
+| `terraform-plan` | plan, cannot apply |
+| `aws-describe` | read the account, cannot mutate it |
+
+Smaller first steps, all real pull requests: add a missing assertion to an existing
+template, resolve a `pending` row, or write a deny corpus for a tool that has
+none.
 
 ## License
 
