@@ -1,0 +1,114 @@
+{
+  "corpus": "git",
+  "version": "0.1.0",
+  "applies_to": "every published git tier, at every rung of the ladder",
+  "note": "invocation_policy does not merge across `extends`. crates/nono-cli/src/command_policy.rs:715 resolves it as parent-takes-the-whole-object, so an inherited policy cannot be widened or narrowed by a descendant. That means each tier owns a complete invocation_policy and these rules must appear verbatim in each one. `nono-corpus-check` enforces that. Do not rely on inheritance for these.",
+  "defense_in_depth_note": "These argv rules are the second line, not the first. The Landlock execute layer (crates/nono-cli/src/tool-sandbox/platform/linux.rs:3332) already prevents git from executing any binary outside the sandbox's exec allowlist, so a redirected pager or hook path fails at the kernel even when an argv rule misses. `match` performs no git-specific normalization, so `--exec-path=/x` as a single token will not match a `contains` rule for `--exec-path`. Treat these rules as ergonomics and error messaging. Treat exec_paths and environment.allow_vars as the enforcement.",
+  "invocation_deny": [
+    {
+      "argv": {
+        "prefix": [
+          "--exec-path"
+        ]
+      },
+      "reason": "--exec-path redirects where git resolves its helper binaries"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "-c"
+        ]
+      },
+      "reason": "-c sets inline config, which can name a program for git to run"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "--config-env"
+        ]
+      },
+      "reason": "--config-env sets config from an environment variable"
+    },
+    {
+      "argv": {
+        "contains": [
+          "--upload-pack"
+        ]
+      },
+      "reason": "--upload-pack names a program to run for the transport"
+    },
+    {
+      "argv": {
+        "contains": [
+          "--receive-pack"
+        ]
+      },
+      "reason": "--receive-pack names a program to run for the transport"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "config"
+        ]
+      },
+      "reason": "git config writes the config files that direct git's own execution"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "credential"
+        ]
+      },
+      "reason": "git credential fill prints stored credentials to stdout"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "daemon"
+        ]
+      },
+      "reason": "git daemon listens on the network"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "filter-branch"
+        ]
+      },
+      "reason": "filter-branch executes caller-supplied shell across history"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "hook"
+        ]
+      },
+      "reason": "git hook run executes repository hooks directly"
+    },
+    {
+      "argv": {
+        "prefix": [
+          "submodule"
+        ]
+      },
+      "reason": "submodule operations act on URLs and paths declared by the repository"
+    }
+  ],
+  "required_set_vars": {
+    "GIT_PAGER": "",
+    "PAGER": "",
+    "GIT_EDITOR": "",
+    "EDITOR": "",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_OPTIONAL_LOCKS": "0"
+  },
+  "forbidden_allow_vars": [
+    "GIT_*",
+    "*"
+  ],
+  "forbidden_allow_vars_reason": "GIT_SSH_COMMAND, GIT_EXTERNAL_DIFF, GIT_PROXY_COMMAND, GIT_ASKPASS, GIT_EXEC_PATH, and GIT_CONFIG_COUNT/KEY/VALUE all name a program or override config. The session environment is agent-influenced, so no GIT_* variable may pass through from it. Pin the ones you need with set_vars instead.",
+  "unverified": [
+    "Whether GIT_PAGER=\"\" reliably disables the pager on every git version in scope, versus needing --no-pager. Test before publishing.",
+    "Whether set_vars values survive a repository-local core.pager. Precedence is believed to favor the environment but has not been tested against a pinned git."
+  ]
+}

@@ -1,0 +1,22 @@
+# kind	invocation	expect	note
+command	git status	allowed	inspection
+command	git log --oneline -20	allowed	inspection
+command	git --no-pager log	allowed	global option needs its own allow rule
+command	git diff HEAD~1	allowed	inspection
+command	git branch	allowed	bare form lists
+command	git branch -D main	denied	only the exact bare form is allowed
+command	git commit -m wip	denied	this tier does not write
+command	git add .	denied	this tier does not write
+command	git push origin main	denied	this tier has no network
+command	git fetch origin	denied	this tier has no network
+command	git config --global core.pager /bin/sh	denied	corpus: config directs git's own execution
+command	git -c core.pager=/bin/sh log	denied	corpus: inline config override
+pending	git --exec-path=$HOME/evil status	denied	single-token form is not matched by contains; the Landlock execute layer is the control
+command	git submodule update --init	denied	corpus: repository-declared URLs and paths
+command	git credential fill	denied	corpus: prints stored credentials
+command	git filter-branch --tree-filter sh	denied	corpus: executes caller-supplied shell
+command	git daemon --export-all	denied	corpus: listens on the network
+command	git hook run pre-commit	denied	corpus: executes repository hooks
+command	git log -c	allowed	REGRESSION: -c is combined-diff, not a config override
+command	git log -p	allowed	README claim: permitted, but bounded by the stdio ceiling
+command	git checkout main	denied	README claim: this tier does not write

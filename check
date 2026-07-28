@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Run every check this repository knows how to run.
+#   ./check            all templates
+#   ./check git-local-read
+set -u
+cd "$(dirname "$0")"
+targets=("$@"); [ "${#targets[@]}" -eq 0 ] && targets=(.)
+echo "== deny corpus =="
+python3 harness/nono-corpus-check "${targets[@]}" || exit 1
+echo
+echo "== conformance =="
+python3 harness/nono-conformance "${targets[@]}"

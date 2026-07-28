@@ -1,0 +1,11 @@
+name: check
+on: [push, pull_request]
+jobs:
+  templates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL https://nono.sh/install.sh | sh
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: nono --version
+      - run: ./check

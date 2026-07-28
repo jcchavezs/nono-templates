@@ -1,0 +1,533 @@
+{
+  "$schema": "https://nono.sh/schemas/nono-profile.schema.json",
+  "extends": "default",
+  "meta": {
+    "name": "git-local-write",
+    "version": "0.1.0",
+    "description": "git may read and modify this repository. It still has no network, no credentials, and no execute grants."
+  },
+  "workdir": {
+    "access": "readwrite"
+  },
+  "command_policies": {
+    "commands": {
+      "git": {
+        "from": {
+          "session": {
+            "sandbox": {
+              "fs_read": [
+                "$WORKDIR",
+                "@git:toplevel",
+                "@git:common-dir"
+              ],
+              "fs_read_file": [
+                "$HOME/.CFUserTextEncoding",
+                "@git:config-files"
+              ],
+              "environment": {
+                "allow_vars": [
+                  "PATH",
+                  "HOME",
+                  "USER",
+                  "LOGNAME",
+                  "LANG",
+                  "LC_*",
+                  "TERM",
+                  "TZ"
+                ],
+                "set_vars": {
+                  "GIT_PAGER": "",
+                  "PAGER": "",
+                  "GIT_EDITOR": "",
+                  "EDITOR": "",
+                  "GIT_TERMINAL_PROMPT": "0",
+                  "GIT_OPTIONAL_LOCKS": "0"
+                }
+              },
+              "stdio": {
+                "stdout": {
+                  "max_bytes": 1048576,
+                  "on_limit": "truncate"
+                },
+                "stderr": {
+                  "max_bytes": 262144,
+                  "on_limit": "truncate"
+                }
+              },
+              "fs_write": [
+                "$WORKDIR",
+                "@git:toplevel",
+                "@git:common-dir"
+              ]
+            },
+            "invocation_policy": {
+              "default": "deny",
+              "deny": [
+                {
+                  "argv": {
+                    "prefix": [
+                      "--exec-path"
+                    ]
+                  },
+                  "reason": "--exec-path redirects where git resolves its helper binaries"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "-c"
+                    ]
+                  },
+                  "reason": "-c sets inline config, which can name a program for git to run"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--config-env"
+                    ]
+                  },
+                  "reason": "--config-env sets config from an environment variable"
+                },
+                {
+                  "argv": {
+                    "contains": [
+                      "--upload-pack"
+                    ]
+                  },
+                  "reason": "--upload-pack names a program to run for the transport"
+                },
+                {
+                  "argv": {
+                    "contains": [
+                      "--receive-pack"
+                    ]
+                  },
+                  "reason": "--receive-pack names a program to run for the transport"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "config"
+                    ]
+                  },
+                  "reason": "git config writes the config files that direct git's own execution"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "credential"
+                    ]
+                  },
+                  "reason": "git credential fill prints stored credentials to stdout"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "daemon"
+                    ]
+                  },
+                  "reason": "git daemon listens on the network"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "filter-branch"
+                    ]
+                  },
+                  "reason": "filter-branch executes caller-supplied shell across history"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "hook"
+                    ]
+                  },
+                  "reason": "git hook run executes repository hooks directly"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "submodule"
+                    ]
+                  },
+                  "reason": "submodule operations act on URLs and paths declared by the repository"
+                }
+              ],
+              "allow": [
+                {
+                  "argv": {
+                    "prefix": [
+                      "status"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "log"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "show"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "diff"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "blame"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "shortlog"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "describe"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "rev-parse"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "rev-list"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "ls-files"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "ls-tree"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "cat-file"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "merge-base"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "name-rev"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "for-each-ref"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "symbolic-ref"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "count-objects"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "stash",
+                      "list"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "stash",
+                      "show"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "branch"
+                    ]
+                  },
+                  "reason": "bare git branch lists; -d and -m are not allowed by this rule"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "branch",
+                      "--list"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "tag"
+                    ]
+                  },
+                  "reason": "bare git tag lists"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "tag",
+                      "--list"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "remote"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "remote",
+                      "-v"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "version"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "exact": [
+                      "--version"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--no-pager",
+                      "log"
+                    ]
+                  },
+                  "reason": "argv.prefix anchors at argv[1], so global options need their own rules"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--no-pager",
+                      "diff"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--no-pager",
+                      "show"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--no-pager",
+                      "status"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "--no-pager",
+                      "branch"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "add"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "commit"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "checkout"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "switch"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "restore"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "mv"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "rm"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "apply"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "revert"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "cherry-pick"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "merge"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "stash",
+                      "push"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "stash",
+                      "pop"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "branch",
+                      "-c"
+                    ]
+                  },
+                  "reason": "copy a branch; -d and -D remain denied by default"
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "tag",
+                      "-a"
+                    ]
+                  }
+                },
+                {
+                  "argv": {
+                    "prefix": [
+                      "init"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "filesystem": {
+    "read_file": [
+      "$HOME/.config/git/config",
+      "$HOME/.gitconfig",
+      {
+        "path": "$HOME/.CFUserTextEncoding",
+        "when": "macos"
+      }
+    ],
+    "allow": [
+      {
+        "path": "$TMPDIR",
+        "when": "macos"
+      }
+    ]
+  }
+}

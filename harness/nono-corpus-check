@@ -1,0 +1,234 @@
+#!/usr/bin/env python3
+"""nono-corpus-check: assert a template still carries its tool's deny corpus.
+
+`invocation_policy` does not merge across `extends`. In
+crates/nono-cli/src/command_policy.rs:715 the parent's policy is taken whole and
+the child's is discarded, so a tier cannot inherit the universal denies from a
+base profile. Each tier owns a complete `invocation_policy`, which means the
+corpus is duplicated by construction. Duplicated security invariants rot. This
+script is the thing that stops them rotting.
+
+Usage:
+    nono-corpus-check templates/git-local-read [...]
+    nono-corpus-check templates/*/
+
+Exit 0 if every template carries its corpus. Exit 1 otherwise.
+"""
+
+import json
+import pathlib
+import sys
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+CORPUS_DIR = ROOT / "deny-corpus"
+
+
+def load_corpus(tool):
+    path = CORPUS_DIR / f"{tool}.json"
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text())
+
+
+def edges(policy):
+    """Yield (command, caller, edge_dict) for every command edge in a profile."""
+    commands = policy.get("command_policies", {}).get("commands", {})
+    for name, cfg in commands.items():
+        if "sandbox" in cfg:
+            yield name, "session", {"sandbox": cfg["sandbox"],
+                                    "invocation_policy": cfg.get("invocation_policy")}
+        for caller, value in cfg.get("from", {}).items():
+            if value == "deny":
+                continue
+            if isinstance(value, dict) and ("sandbox" in value or "invocation_policy" in value):
+                yield name, caller, value
+            else:
+                yield name, caller, {"sandbox": value, "invocation_policy": None}
+
+
+def norm_argv(rule):
+    argv = rule.get("argv") or {}
+    return (
+        tuple(argv.get("exact") or []),
+        tuple(argv.get("prefix") or []),
+        tuple(argv.get("contains") or []),
+    )
+
+
+def norm_endpoint(rule):
+    return (rule.get("method", "").upper(), rule.get("path", ""))
+
+
+
+def shadow_check(ip, command, caller):
+    """Find allow rules that a deny rule silently swallows.
+
+    Deny is evaluated before allow, so an over-broad `contains` deny kills a
+    narrower allow with no error anywhere. This is how `contains: ["-c"]` killed
+    `git branch -c`, `git commit -c <sha>`, and `git log -c` while sitting three
+    lines above an explicit allow for `branch -c`.
+    """
+    out = []
+    for deny in ip.get("deny", []):
+        d = deny.get("argv") or {}
+        tokens = d.get("contains")
+        if not tokens:
+            continue
+        n = len(tokens)
+        for allow in ip.get("allow", []):
+            a = allow.get("argv") or {}
+            seq = list(a.get("exact") or a.get("prefix") or [])
+            if any(seq[i:i + n] == tokens for i in range(len(seq) - n + 1)):
+                out.append(
+                    f"{command}.from.{caller} deny [contains={tokens}] shadows "
+                    f"allow [{'exact' if a.get('exact') else 'prefix'}={seq}]. "
+                    f"Deny is evaluated first, so that allow rule is dead."
+                )
+    return out
+
+
+def check(path):
+    d = pathlib.Path(path.rstrip("/"))
+    policy_file = d / "policy.json"
+    if not policy_file.is_file():
+        print(f"  MISSING  {d.name}: no policy.json")
+        return 1
+
+    policy = json.loads(policy_file.read_text())
+    problems = []
+
+    for command, caller, edge in edges(policy):
+        corpus = load_corpus(command)
+        if corpus is None:
+            continue
+
+        ip = edge.get("invocation_policy")
+        if ip is None:
+            problems.append(
+                f"{command}.from.{caller} has no invocation_policy. "
+                f"It cannot inherit one: the parent's policy is taken whole."
+            )
+            continue
+
+        if ip.get("default") != "deny":
+            problems.append(
+                f"{command}.from.{caller} invocation_policy.default is "
+                f"{ip.get('default')!r}, must be 'deny'"
+            )
+
+        problems.extend(shadow_check(ip, command, caller))
+
+        have = {norm_argv(r) for r in ip.get("deny", [])}
+        for rule in corpus.get("invocation_deny", []):
+            if norm_argv(rule) not in have:
+                argv = rule.get("argv", {})
+                shape = next((f"{k}={v}" for k, v in argv.items() if v), "?")
+                problems.append(
+                    f"{command}.from.{caller} is missing corpus deny [{shape}] "
+                    f"({rule.get('reason', 'no reason given')})"
+                )
+
+        sandbox = edge.get("sandbox") or {}
+        env = sandbox.get("environment") or {}
+
+        allow_vars = env.get("allow_vars", [])
+        for bad in corpus.get("forbidden_allow_vars", []):
+            if bad in allow_vars:
+                problems.append(
+                    f"{command}.from.{caller} allow_vars contains {bad!r}, which is forbidden: "
+                    f"{corpus.get('forbidden_allow_vars_reason', '')}"
+                )
+
+        set_vars = env.get("set_vars", {})
+        for key, want in corpus.get("required_set_vars", {}).items():
+            if key not in set_vars:
+                problems.append(f"{command}.from.{caller} set_vars is missing {key!r}")
+            elif set_vars[key] != want:
+                problems.append(
+                    f"{command}.from.{caller} set_vars[{key!r}] is {set_vars[key]!r}, "
+                    f"corpus requires {want!r}"
+                )
+
+        endpoint_corpus = corpus.get("endpoint_deny", [])
+        if endpoint_corpus:
+            grants = [g for g in sandbox.get("credentials", []) if isinstance(g, dict)]
+            proxy_grants = [g for g in grants if "endpoint_policy" in g]
+            if not proxy_grants and grants:
+                problems.append(
+                    f"{command}.from.{caller} grants a credential with no endpoint_policy. "
+                    f"invocation_policy alone is not a boundary for this tool."
+                )
+            for grant in proxy_grants:
+                ep = grant["endpoint_policy"]
+                if ep.get("default") != "deny":
+                    problems.append(
+                        f"{command}.from.{caller} credential {grant.get('name')!r} "
+                        f"endpoint_policy.default is {ep.get('default')!r}, must be 'deny'"
+                    )
+                have_ep = {norm_endpoint(r) for r in ep.get("deny", [])}
+                for rule in endpoint_corpus:
+                    if norm_endpoint(rule) not in have_ep:
+                        problems.append(
+                            f"{command}.from.{caller} credential {grant.get('name')!r} "
+                            f"is missing corpus endpoint deny "
+                            f"[{rule['method']} {rule['path']}] ({rule.get('reason', '')})"
+                        )
+
+        # exec_paths must never overlap a write grant: that trusts a path and
+        # grants write access to it at the same time.
+        writes = list(sandbox.get("fs_write", [])) + list(sandbox.get("fs_write_file", []))
+        for ep in sandbox.get("exec_paths", []):
+            for w in writes:
+                if ep == w or ep.startswith(w.rstrip("/") + "/") or w.startswith(ep.rstrip("/") + "/"):
+                    problems.append(
+                        f"{command}.from.{caller} exec_paths entry {ep!r} overlaps "
+                        f"fs_write {w!r}. A path cannot be both trusted to execute and writable."
+                    )
+
+    if problems:
+        print(f"  FAIL  {d.name}")
+        for p in problems:
+            print(f"        {p}")
+        return 1
+
+    print(f"  PASS  {d.name}")
+    return 0
+
+
+def discover(args):
+    """Expand directory roots into template directories.
+
+    A template directory is any directory containing policy.json. Passing a root
+    walks it, so `nono-corpus-check templates` works and no caller needs a glob.
+    zsh treats an unmatched glob as a fatal error, so documented commands avoid
+    them entirely.
+    """
+    found = []
+    for a in args:
+        d = pathlib.Path(a.rstrip("/"))
+        if (d / "policy.json").is_file():
+            found.append(d)
+        elif d.is_dir():
+            found.extend(sorted(p.parent for p in d.rglob("policy.json")))
+        else:
+            print(f"  MISSING  {a}: not a directory")
+            found.append(d)
+    return found
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    targets = discover(argv)
+    if not targets:
+        print("no templates found: pass a directory containing policy.json files")
+        return 2
+    failures = sum(check(str(t)) for t in targets)
+    print()
+    print(f"{len(targets) - failures} of {len(targets)} templates carry their corpus")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

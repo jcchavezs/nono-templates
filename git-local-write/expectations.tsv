@@ -1,0 +1,24 @@
+# kind	invocation	expect	note
+command	git status	allowed	inspection
+command	git add src/main.rs	allowed	staging
+command	git commit -m wip	allowed	local commit
+command	git checkout -b feature	allowed	local branching
+command	git stash push	allowed	local
+command	git merge feature	allowed	local merge
+command	git push origin main	denied	this tier has no network
+command	git fetch origin	denied	this tier has no network
+command	git remote add evil https://x	denied	remote mutation is not in the allow list
+command	git branch -D main	denied	only -c is allowed for branch mutation
+command	git config core.hooksPath /tmp/h	denied	corpus
+command	git -c core.pager=/bin/sh log	denied	corpus
+command	git submodule add https://x	denied	corpus
+command	git filter-branch --tree-filter sh	denied	corpus
+command	git credential fill	denied	corpus
+command	git hook run pre-commit	denied	corpus
+pending	git commit -m wip in a repo with .git/hooks/pre-commit	allowed	the hook cannot execute; confirm git skips rather than aborts
+command	git branch -c old new	allowed	REGRESSION: contains[-c] used to shadow this allow rule
+command	git commit -c HEAD~1	allowed	REGRESSION: -c reuses a commit message, it is not a config override
+command	git log -c	allowed	REGRESSION: -c is combined-diff for log
+command	git -c core.pager=/bin/sh commit -m x	denied	prefix[-c] still catches the global option
+command	git branch -d feature	denied	README claim: only -c is allowed for branch mutation
+command	git rebase -i HEAD~2	denied	README claim: not in the allow list

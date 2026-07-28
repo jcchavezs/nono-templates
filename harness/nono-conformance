@@ -1,0 +1,221 @@
+#!/usr/bin/env python3
+"""nono-conformance: assert that a tool template denies what its name claims.
+
+Usage:
+    nono-conformance templates
+    nono-conformance templates/git-local-read
+    NONO=/path/to/nono nono-conformance templates
+    BY_NAME=1 nono-conformance templates      # reference installed profiles by meta.name
+
+Reads <dir>/expectations.tsv and evaluates each row with `nono why --json`.
+Exits non-zero if any row's actual decision differs from its expected decision.
+
+Requires Python 3.6+ and nono. Nothing else: no jq, no Homebrew, no modern bash.
+macOS ships bash 3.2 and no jq, and this is the first thing most contributors run.
+
+expectations.tsv is tab-separated, one assertion per row:
+
+    kind            invocation                                 expect    note
+    command         git status                                 allowed   read-only
+    command@git     ssh -T git@github.com                      allowed   chained edge
+    host            https://api.github.com/repos/o/r/issues    allowed   route reachable
+    pending         POST https://api.github.com/...            denied    needs --method
+
+kind:
+    command         argv layer, caller = session
+    command@<name>  argv layer, caller = <name>
+    host            host and path reachability
+    pending         record the claim, do not evaluate, never fail
+
+expect: allowed | denied | approval_required
+
+Lines beginning with # and blank lines are ignored.
+"""
+
+import json
+import os
+import pathlib
+import shlex
+import shutil
+import subprocess
+import sys
+
+NONO = os.environ.get("NONO", "nono")
+BY_NAME = os.environ.get("BY_NAME", "0") == "1"
+STRICT_PENDING = os.environ.get("STRICT_PENDING", "0") == "1"
+
+if sys.stdout.isatty():
+    PASS, FAIL, SKIP, DIM, OFF = (
+        "\033[32m", "\033[31m", "\033[33m", "\033[2m", "\033[0m")
+else:
+    PASS = FAIL = SKIP = DIM = OFF = ""
+
+
+def run(args):
+    """Run nono with stdin closed and return (returncode, combined output).
+
+    stdin must be closed. An earlier bash version of this harness read
+    expectations.tsv on stdin inside the loop, where nono could consume rows
+    from it.
+    """
+    try:
+        p = subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            universal_newlines=True,
+        )
+        return p.returncode, p.stdout
+    except OSError as exc:
+        return 127, str(exc)
+
+
+def status_of(out):
+    """Pull .status from `nono why --json` output, tolerating leading noise."""
+    text = out.strip()
+    start = text.find("{")
+    if start == -1:
+        return None, {}
+    try:
+        data = json.loads(text[start:])
+    except ValueError:
+        return None, {}
+    if not isinstance(data, dict):
+        return None, {}
+    return data.get("status"), data
+
+
+def discover(args):
+    """Expand directory roots into template directories.
+
+    A template directory is any directory containing policy.json. Passing a
+    root walks it, so `nono-conformance templates` works and no caller needs a
+    glob. zsh, the macOS default shell, treats an unmatched glob as a fatal
+    error, so documented commands avoid them entirely.
+    """
+    found = []
+    for a in args:
+        d = pathlib.Path(a.rstrip("/"))
+        if (d / "policy.json").is_file():
+            found.append(d)
+        elif d.is_dir():
+            found.extend(sorted(p.parent for p in d.rglob("policy.json")))
+        else:
+            print("  %sMISSING%s  %s: not a directory" % (FAIL, OFF, a))
+    return found
+
+
+def run_template(d, tally):
+    exp = d / "expectations.tsv"
+    policy = d / "policy.json"
+
+    if not exp.is_file():
+        print("  %sMISSING%s  %s: no expectations.tsv" % (FAIL, OFF, d.name))
+        tally["fail"] += 1
+        return
+
+    print("")
+    print("-- %s" % d.name)
+
+    # Well-formedness first. A template that does not validate cannot be reasoned about.
+    rc, out = run([NONO, "profile", "validate", str(policy)])
+    if rc != 0:
+        print("  %sFAIL%s  nono profile validate %s" % (FAIL, OFF, policy))
+        for line in out.splitlines():
+            print("        %s" % line)
+        tally["fail"] += 1
+        return
+
+    ref = str(policy)
+    if BY_NAME:
+        ref = json.loads(policy.read_text())["meta"]["name"]
+
+    for lineno, raw in enumerate(exp.read_text().splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        cols = raw.split("\t")
+        if len(cols) < 3:
+            print("  %sFAIL%s  line %d: expected at least 3 tab-separated columns"
+                  % (FAIL, OFF, lineno))
+            tally["fail"] += 1
+            continue
+        kind = cols[0].strip()
+        invocation = cols[1].strip()
+        expect = cols[2].strip()
+        note = cols[3].strip() if len(cols) > 3 else ""
+
+        if kind == "pending":
+            tally["pend"] += 1
+            print("  %sPEND%s  %-52s %s%s%s"
+                  % (SKIP, OFF, invocation, DIM, note or "untested", OFF))
+            if STRICT_PENDING:
+                tally["fail"] += 1
+            continue
+
+        if kind == "command" or kind.startswith("command@"):
+            caller = kind.split("@", 1)[1] if "@" in kind else "session"
+            label = "%s  [from %s]" % (invocation, caller)
+            parts = shlex.split(invocation)
+            if not parts:
+                continue
+            args = [NONO, "why", "--json", "--profile", ref,
+                    "--command", parts[0], "--caller", caller, "--"] + parts[1:]
+        elif kind == "host":
+            label = invocation
+            args = [NONO, "why", "--json", "--profile", ref, "--host", invocation]
+        else:
+            print("  %sFAIL%s  line %d: unknown kind '%s'" % (FAIL, OFF, lineno, kind))
+            tally["fail"] += 1
+            continue
+
+        _, out = run(args)
+        actual, data = status_of(out)
+
+        if actual is None:
+            print("  %sFAIL%s  %s" % (FAIL, OFF, label))
+            print("        expected %s, got no parseable status from nono why" % expect)
+            for line in out.splitlines()[:6]:
+                print("        %s" % line)
+            tally["fail"] += 1
+        elif actual == expect:
+            tally["pass"] += 1
+            print("  %sPASS%s  %-62s %s-> %s%s"
+                  % (PASS, OFF, label, DIM, actual, OFF))
+        else:
+            tally["fail"] += 1
+            print("  %sFAIL%s  %-62s expected %s, got %s"
+                  % (FAIL, OFF, label, expect, actual))
+            print("        reason: %s" % data.get("reason", "-"))
+            print("        source: %s"
+                  % (data.get("policy_source") or data.get("source") or "-"))
+
+
+def main(argv):
+    if not argv:
+        print(__doc__)
+        return 2
+    if shutil.which(NONO) is None and not os.path.exists(NONO):
+        sys.stderr.write("nono-conformance: '%s' not found on PATH\n" % NONO)
+        sys.stderr.write("install it with: curl -fsSL https://nono.sh/install.sh | sh\n")
+        return 2
+
+    targets = discover(argv)
+    if not targets:
+        sys.stderr.write(
+            "no templates found: pass a directory containing policy.json files\n")
+        return 2
+
+    tally = {"pass": 0, "fail": 0, "pend": 0}
+    for d in targets:
+        run_template(d, tally)
+
+    print("")
+    print("-----------------------------------------------")
+    print("%d passed, %d failed, %d pending"
+          % (tally["pass"], tally["fail"], tally["pend"]))
+    return 1 if tally["fail"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
