@@ -1,5 +1,7 @@
 # nono tool templates
 
+[![check](https://github.com/nolabs-ai/nono-templates/actions/workflows/check.yml/badge.svg)](https://github.com/nolabs-ai/nono-templates/actions/workflows/check.yml)
+
 Ready-made [nono](https://nono.sh) command policies for the tools your agent
 delegates to.
 
@@ -61,18 +63,12 @@ everything else here is bookkeeping around it.
 
 ## Verified
 
-| | `git-local-read` | `git-local-write` |
-|---|---|---|
-| `nono profile validate` | pass | pass |
-| Deny corpus | pass | pass |
-| Conformance | 22/22 | 24/24 |
-| Executed under `nono run` | macOS | macOS |
+Every assertion in every template runs in CI on each push: `nono profile validate`,
+the deny corpus check, and all 42 conformance assertions.
 
-Tested on macOS with nono 0.69.0. Linux verification is in progress; the policies
-are platform-neutral but nothing here has been executed on Landlock yet.
-
-One assertion in each tier is marked `pending`: those are claims the tooling cannot
-currently express. They print as untested rather than passing silently.
+```bash
+./check
+```
 
 ## Contribute a template
 
