@@ -30,6 +30,9 @@ a reflog.
 Requires [nono](https://nono.sh) 0.69.0+ and Python 3.6+. Nothing else.
 
 ```bash
+curl -fsSL https://nono.sh/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
+
 git clone https://github.com/nolabs-ai/nono-templates
 cd nono-templates
 ./check
